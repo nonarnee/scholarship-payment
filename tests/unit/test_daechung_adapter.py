@@ -123,6 +123,17 @@ def test_header_whitespace_differences_are_tolerated(make_input):
     assert len(read(make_input(n=2, mutate=lambda ws: ws.__setitem__("F1", " 학 번 "))).batch.rows) == 2
 
 
+@pytest.mark.parametrize("value", ["성명▲", "성명▼", "성명 ▲", "▲성명"])
+def test_name_header_with_sort_mark_is_accepted(make_input, value):
+    """이름 정렬로 내려받으면 성명 머리글에 정렬 표시가 붙는다. E1 은 '성명'이 들어 있는지만 본다."""
+    assert len(read(make_input(n=2, mutate=lambda ws: ws.__setitem__("E1", value))).batch.rows) == 2
+
+
+@pytest.mark.parametrize("value", [None, "", "이름▲", "성"])
+def test_name_header_without_seongmyeong_is_rejected(make_input, value):
+    assert ("LAYOUT_HEADER", "E1", None) in triples(errors_of(make_input(mutate=lambda ws: ws.__setitem__("E1", value))))
+
+
 def test_missing_merge_is_rejected(make_input):
     exc = errors_of(make_input(mutate=lambda ws: ws.unmerge_cells("O1:Q1")))
     assert ("LAYOUT_MERGE", "O1:Q1", None) in triples(exc)

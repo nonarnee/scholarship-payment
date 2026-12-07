@@ -23,7 +23,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from scholarship_payment.adapters.base import AdapterResult, InputValidationFailed, SourceTotals
-from scholarship_payment.adapters.daechung import _blank, _norm, _text
+from scholarship_payment.adapters.daechung import _blank, _norm, _text, header_matches
 from scholarship_payment.adapters.sheets import select_data_sheet
 from scholarship_payment.adapters.source import open_source
 from scholarship_payment.core.normalize import normalize_account, normalize_identifier, parse_amount, parse_hours
@@ -71,7 +71,7 @@ class MulticulturalAdapter:
 
     @staticmethod
     def _check_layout(ws) -> list[ValidationError]:
-        errors = [ValidationError("LAYOUT_HEADER", c) for c, h in EXPECTED_HEADERS.items() if _norm(ws[c].value) != h]
+        errors = [ValidationError("LAYOUT_HEADER", c) for c, h in EXPECTED_HEADERS.items() if not header_matches(c, ws[c].value, h)]
         merged = {str(m) for m in ws.merged_cells.ranges}
         errors += [ValidationError("LAYOUT_MERGE", r) for r in REQUIRED_MERGES if r not in merged]
         return errors

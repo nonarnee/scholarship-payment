@@ -47,6 +47,14 @@ def _norm(value: object) -> str | None:
     return _WS_RE.sub("", value) if isinstance(value, str) else None
 
 
+def header_matches(coord: str, value: object, expected: str) -> bool:
+    """머리글 확인. E1(성명)은 이름 정렬로 내려받으면 정렬 표시(▲▼)가 붙으므로 '성명'이 들어 있는지만 본다. 나머지는 공백 제거 후 정확히 같아야 한다."""
+    got = _norm(value)
+    if coord == "E1":
+        return got is not None and "성명" in got
+    return got == expected
+
+
 def _blank(value: object) -> bool:
     """None 과 빈 문자열(실제 원본은 빈 칸을 빈 문자열로 가진다)은 모두 빈 칸이다."""
     return value is None or (isinstance(value, str) and not value.strip())
@@ -100,7 +108,7 @@ class DaechungAdapter:
     @staticmethod
     def _check_layout(ws) -> list[ValidationError]:
         errors = [ValidationError("LAYOUT_HEADER", coord)
-                  for coord, expected in EXPECTED_HEADERS.items() if _norm(ws[coord].value) != expected]
+                  for coord, expected in EXPECTED_HEADERS.items() if not header_matches(coord, ws[coord].value, expected)]
         merged = {str(m) for m in ws.merged_cells.ranges}
         errors += [ValidationError("LAYOUT_MERGE", rng) for rng in REQUIRED_MERGES if rng not in merged]
         return errors

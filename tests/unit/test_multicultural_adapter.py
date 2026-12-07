@@ -155,6 +155,17 @@ def test_layout_fingerprint(make_mc_input, coord, value):
     assert any(c == "LAYOUT_HEADER" for c, _ in fail(make_mc_input(n=1, mutate=lambda ws: ws.__setitem__(coord, value))))
 
 
+@pytest.mark.parametrize("value", ["성명▲", "성명▼", "성명 ▲", "▲성명"])
+def test_name_header_with_sort_mark_is_accepted(make_mc_input, value):
+    """이름 정렬로 내려받으면 성명 머리글에 정렬 표시가 붙는다. E1 은 '성명'이 들어 있는지만 본다."""
+    assert len(read(make_mc_input(n=2, mutate=lambda ws: ws.__setitem__("E1", value))).batch.rows) == 2
+
+
+@pytest.mark.parametrize("value", [None, "", "이름▲", "성"])
+def test_name_header_without_seongmyeong_is_rejected(make_mc_input, value):
+    assert ("LAYOUT_HEADER", None) in fail(make_mc_input(n=1, mutate=lambda ws: ws.__setitem__("E1", value)))
+
+
 def test_layout_merge_fingerprint(make_mc_input):
     assert any(c == "LAYOUT_MERGE" for c, _ in fail(make_mc_input(n=1, mutate=lambda ws: ws.unmerge_cells("H1:L1"))))
 
