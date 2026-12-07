@@ -50,6 +50,54 @@ def test_unknown_work_type_is_blocked(make_mc_input):
     assert fail(make_mc_input(n=3), {"가상A": 1000}) == [("WORK_TYPE_UNKNOWN", 7)]
 
 
+def pre_students(mk, rows):
+    st = mk.mc_students(2)
+    st[0]["rows"] = rows
+    return st
+
+
+def test_pretraining_row_inherits_rate_from_row_above_same_org(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "가상B", 5 * 60), ("가상기관X", "사전연수:가상B", 2 * 60)])
+    res = read(make_mc_input(students=st))
+    r = res.batch.rows[0]
+    assert r.minutes == 7 * 60 and r.pay_amount == 1500 * 7 and r.hourly_rate == 1500 and r.rate_display is None
+    assert ("PRETRAINING_RATE_INHERITED", 4) in [(n.code, n.row) for n in res.notes]
+
+
+def test_pretraining_first_row_takes_rate_from_nearest_row_below_same_org(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "사전연수:가상B", 2 * 60), ("가상기관X", "가상B", 5 * 60)])
+    r = read(make_mc_input(students=st)).batch.rows[0]
+    assert r.pay_amount == 1500 * 7 and r.hourly_rate == 1500
+
+
+def test_pretraining_different_org_does_not_inherit(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "가상B", 5 * 60), ("가상기관Y", "사전연수:가상B", 2 * 60)])
+    assert fail(make_mc_input(students=st)) == [("WORK_TYPE_UNKNOWN", 4)]
+
+
+def test_pretraining_alone_without_any_rate_is_blocked(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "사전연수:가상B", 2 * 60)])
+    assert fail(make_mc_input(students=st)) == [("WORK_TYPE_UNKNOWN", 3)]
+
+
+def test_pretraining_amount_still_checked_against_inherited_rate(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "가상B", 5 * 60), ("가상기관X", "사전연수:가상B", 2 * 60)])
+    codes = fail(make_mc_input(students=st, mutate=lambda ws: ws.__setitem__("N4", ws["N4"].value + 1)))
+    assert ("AMOUNT_RATE_MISMATCH", 4) in codes
+
+
+def test_pretraining_with_other_org_rate_shows_both_rates(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "가상B", 5 * 60), ("가상기관Y", "가상A", 4 * 60),
+                                  ("가상기관Y", "사전연수:가상A", 60)])
+    r = read(make_mc_input(students=st)).batch.rows[0]
+    assert r.rate_display == "1,500 / 1,000" and r.minutes == 10 * 60
+
+
+def test_non_pretraining_text_without_parens_is_still_blocked(make_mc_input, synthetic):
+    st = pre_students(synthetic, [("가상기관X", "가상B", 5 * 60), ("가상기관X", "가상B", 60)])
+    assert fail(make_mc_input(students=st, mutate=lambda ws: ws.__setitem__("H4", "09월 방문"))) == [("WORK_TYPE_UNKNOWN", 4)]
+
+
 def test_rates_are_required(make_mc_input):
     assert fail(make_mc_input(n=2), {}) == [("POLICY_RATES_MISSING", None)]
 

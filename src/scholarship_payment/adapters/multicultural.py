@@ -41,6 +41,7 @@ REQUIRED_MERGES = (*(f"{c}1:{c}2" for c in "ABCDEFGMNQ"), "H1:L1", "O1:P1")
 _YM = re.compile(r"([0-9]{4})-([0-9]{2})")
 _PAREN = re.compile(r"\(([^()]*)\)\s*$")
 _ACT_MONTH = re.compile(r"\s*([0-9]{1,2})월")
+_PRETRAINING = "사전연수"
 
 
 def _parse_ym(value: object) -> tuple[int, int]:
@@ -166,7 +167,9 @@ class MulticulturalAdapter:
         work = _text(g("H"))
         m = _PAREN.search(work) if isinstance(work, str) else None
         rate = self.rates.get(m.group(1).strip()) if m else None
-        if rate is None:
+        # 괄호 없는 '사전연수' 행은 시급을 같은 학생·같은 기관의 다른 행에서 승계한다(_close_group 에서 확정). 다른 문구는 승계하지 않는다.
+        pending = m is None and isinstance(work, str) and _PRETRAINING in work
+        if rate is None and not pending:
             errors.append(ValidationError("WORK_TYPE_UNKNOWN", "work_type", r))
             failed = True
         if minutes is not None and amount is not None and rate is not None and amount * 60 != minutes * rate:
@@ -187,7 +190,7 @@ class MulticulturalAdapter:
         return {"ym": ym, "carry": carry, "row": r, "student_id": student_id,
                 "name": top.get("name") if inherit("E", "name") else _text(g("E")),
                 "dept": top.get("dept") if inherit("G", "dept") else _text(g("G")), "org": _text(g("I")),
-                "bank": _text(g("O")), "account": account, "minutes": minutes, "amount": amount, "rate": rate}
+                "bank": _text(g("O")), "account": account, "minutes": minutes, "amount": amount, "rate": rate, "pending": pending}
 
     def _close_group(self, ws, r, group, errors, warnings, notes) -> PaymentRow | None:
         if not group:
@@ -195,6 +198,20 @@ class MulticulturalAdapter:
             return None
         if any(rec.get("bad") for rec in group):
             return None                                    # 행 오류가 이미 보고되었다
+        for i, rec in enumerate(group):
+            if not rec["pending"]:
+                continue
+            # 바로 윗행부터 위로, 없으면 아래로 가장 가까운, 같은 기관이면서 괄호로 시급이 정해진 행의 시급
+            order = list(range(i - 1, -1, -1)) + list(range(i + 1, len(group)))
+            src = next((group[j] for j in order if not group[j]["pending"] and group[j]["org"] == rec["org"]), None)
+            if src is None:
+                errors.append(ValidationError("WORK_TYPE_UNKNOWN", "work_type", rec["row"]))
+                return None
+            if rec["amount"] * 60 != rec["minutes"] * src["rate"]:
+                errors.append(ValidationError("AMOUNT_RATE_MISMATCH", "pay_amount", rec["row"]))
+                return None
+            rec["rate"] = src["rate"]
+            notes.append(ValidationError("PRETRAINING_RATE_INHERITED", "hourly_rate", rec["row"]))
         top = group[0]
         for rec in group[1:]:
             if any(rec[k] != top[k] for k in ("student_id", "name")):
